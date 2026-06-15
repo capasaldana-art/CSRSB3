@@ -1,0 +1,202 @@
+<!doctype html>
+<html lang="fr">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>CSR StockBot</title>
+    <link rel="stylesheet" href="style.css" />
+    <script src="https://unpkg.com/html5-qrcode@2.3.8/html5-qrcode.min.js" defer></script>
+    <script src="https://cdn.jsdelivr.net/npm/tesseract.js@5/dist/tesseract.min.js" defer></script>
+    <script src="https://cdn.jsdelivr.net/npm/qrcode-generator@1.4.4/qrcode.min.js" defer></script>
+    <script src="https://cdn.jsdelivr.net/npm/jspdf@2.5.1/dist/jspdf.umd.min.js" defer></script>
+    <script src="config.js" defer></script>
+    <script src="app.js" defer></script>
+  </head>
+  <body>
+    <main class="app-shell">
+      <header class="topbar">
+        <div>
+          <p class="eyebrow">CSR</p>
+          <h1>StockBot</h1>
+        </div>
+        <button class="icon-button" id="toggleSettings" type="button" title="Parametres" aria-label="Parametres">⚙</button>
+      </header>
+
+      <section class="settings-panel hidden" id="settingsPanel">
+        <div class="mode-head">
+          <h2>Parametres</h2>
+        </div>
+        <button class="telegram-test" id="testTelegram" type="button">Tester Telegram</button>
+        <button class="telegram-test" id="toggleEditMode" type="button">Mode modif</button>
+        <button class="telegram-test" id="sendSummary" type="button">Synthese</button>
+        <button class="telegram-test" id="resetStocks" type="button">Reset stocks</button>
+        <button class="telegram-test" id="deleteAllRefs" type="button">Supprimer tout</button>
+      </section>
+
+      <section class="status-panel" aria-live="polite">
+        <div>
+          <span class="status-label">Dernier geste</span>
+          <strong id="lastAction">Pret</strong>
+        </div>
+        <span class="status-pill" id="scanState">Scan</span>
+      </section>
+
+      <section class="scanner-panel">
+        <div id="qrReader" class="qr-reader"></div>
+        <div class="manual-scan">
+          <input id="manualCode" type="text" inputmode="text" autocomplete="off" placeholder="CSR:P800" aria-label="Code QR manuel" />
+          <button id="manualScan" type="button">OK</button>
+        </div>
+        <div class="pending-card hidden" id="unknownPanel">
+          <strong>Reference inconnue</strong>
+          <span id="unknownRef"></span>
+          <div class="duplicate-actions">
+            <button id="createUnknownRef" type="button">Creer reference</button>
+            <button id="cancelUnknownRef" type="button">Annuler</button>
+          </div>
+        </div>
+      </section>
+
+      <section class="screen active" id="screen-debit" data-screen="debit">
+        <div class="mode-head">
+          <h2>Debit</h2>
+        </div>
+        <div class="action-log" id="debitLog"></div>
+      </section>
+
+      <section class="screen" id="screen-credit" data-screen="credit">
+        <div class="mode-head">
+          <h2>Credit</h2>
+        </div>
+        <div class="pending-card hidden" id="entryPending">
+          <span id="entryRef"></span>
+          <span id="entryStock"></span>
+          <strong id="entryAmount"></strong>
+          <div class="credit-buttons">
+            <button type="button" data-credit="1">+1</button>
+            <button type="button" data-credit="5">+5</button>
+            <button type="button" data-credit="10">+10</button>
+          </div>
+          <label class="weight-field">
+            <span>Quantite libre</span>
+            <input id="entryQtyInput" type="number" inputmode="decimal" step="0.01" min="0" />
+          </label>
+          <button id="confirmEntry" type="button">Valider</button>
+        </div>
+      </section>
+
+      <section class="screen" id="screen-inventaire" data-screen="inventaire">
+        <div class="mode-head">
+          <h2>Inventaire</h2>
+        </div>
+        <div class="pending-card hidden" id="sessionRecovery">
+          <strong>Session inventaire retrouvee</strong>
+          <span id="sessionRecoveryText"></span>
+          <div class="duplicate-actions">
+            <button id="resumeSession" type="button">Reprendre</button>
+            <button id="finishRecoveredSession" type="button">Terminer</button>
+            <button id="cancelRecoveredSession" type="button">Annuler</button>
+          </div>
+        </div>
+        <div class="pending-card" id="inventorySessionPanel">
+          <span id="inventorySessionStatus">Session prete</span>
+          <div class="duplicate-actions">
+            <button id="viewInventorySession" type="button">Voir session</button>
+            <button id="finishInventorySession" type="button">Terminer inventaire</button>
+            <button id="cancelInventorySession" type="button">Annuler session</button>
+          </div>
+          <div class="session-list hidden" id="inventorySessionList"></div>
+        </div>
+        <div class="pending-card hidden" id="inventoryPending">
+          <span id="inventoryRef"></span>
+          <label class="file-button">
+            <input id="scalePhoto" type="file" accept="image/*" capture="environment" />
+            Photo balance
+          </label>
+          <label class="weight-field">
+            <span>Poids</span>
+            <input id="weightInput" type="number" inputmode="decimal" step="0.01" min="0" />
+          </label>
+          <button id="confirmWeight" type="button">Valider</button>
+        </div>
+
+        <div class="search-panel">
+          <label>Rechercher une reference
+            <input id="referenceSearch" type="search" autocomplete="off" placeholder="REF ou nom produit" />
+          </label>
+          <div class="search-results" id="searchResults"></div>
+        </div>
+
+        <div class="product-sheet hidden" id="productSheet">
+          <span id="sheetRef"></span>
+          <strong id="sheetName"></strong>
+          <span id="sheetMode"></span>
+          <span id="sheetUnit"></span>
+          <span id="sheetStock"></span>
+          <div class="duplicate-actions">
+            <button id="sheetShowQr" type="button">Afficher QR</button>
+            <button id="sheetPrintQr" type="button">Generer bande QR</button>
+            <button id="sheetEdit" type="button">Modifier reference</button>
+          </div>
+        </div>
+
+        <div class="reference-tools">
+          <button id="newReference" type="button">Nouvelle reference</button>
+        </div>
+
+        <form class="ref-form" id="refForm">
+          <div class="mode-head">
+            <h2>Reference</h2>
+          </div>
+          <label>Ref<input name="ref" required maxlength="24" autocomplete="off" /></label>
+          <label>Nom<input name="name" required maxlength="64" autocomplete="off" /></label>
+          <div class="two-cols">
+            <label>Type
+              <select name="type">
+                <option value="unitaire">Unitaire</option>
+                <option value="conditionnement">Conditionnement</option>
+                <option value="liquide">Liquide</option>
+              </select>
+            </label>
+            <label>Mode
+              <select name="mode">
+                <option value="DEBIT_MOINS_1">DEBIT_MOINS_1</option>
+                <option value="CREDIT_MANUEL">CREDIT_MANUEL</option>
+                <option value="CREDIT_QTE_DEFAUT">CREDIT_QTE_DEFAUT</option>
+                <option value="INVENTAIRE_POIDS">INVENTAIRE_POIDS</option>
+              </select>
+            </label>
+          </div>
+          <div class="two-cols">
+            <label>Unite<input name="unit" required value="pcs" maxlength="12" /></label>
+            <label>Credit defaut<input name="entryQty" required type="number" value="1" min="0" step="0.01" /></label>
+          </div>
+          <label>Stock actuel<input name="stock" required type="number" value="0" min="0" step="0.01" /></label>
+          <button type="submit">Enregistrer reference</button>
+        </form>
+
+        <div class="pending-card hidden" id="duplicatePanel">
+          <strong>Reference deja existante</strong>
+          <span id="duplicateText"></span>
+          <div class="duplicate-actions">
+            <button id="editExisting" type="button">Modifier reference</button>
+            <button id="showExistingQr" type="button">Afficher QR</button>
+            <button id="cancelDuplicate" type="button">Annuler</button>
+          </div>
+        </div>
+
+        <div class="qr-output hidden" id="qrOutput">
+          <canvas id="qrCanvas"></canvas>
+          <span id="qrText"></span>
+          <button id="generateQrBand" type="button">Generer bande QR</button>
+        </div>
+      </section>
+
+      <nav class="bottom-nav" aria-label="Pages">
+        <button class="active" type="button" data-target="debit">Debit</button>
+        <button type="button" data-target="credit">Credit</button>
+        <button type="button" data-target="inventaire">Inventaire</button>
+      </nav>
+    </main>
+  </body>
+</html>
